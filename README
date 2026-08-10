@@ -9,6 +9,7 @@ Userspace tools for the EROFS filesystem, currently including:
   dump.erofs    Filesystem analyzer
   fsck.erofs    Filesystem compatibility and consistency checker,
                 also capable of extracting filesystem contents
+  erofs2tar     Unprivileged EROFS to portable PAX archive exporter
 
 For more information about the EROFS filesystem, please refer to:
 
@@ -18,6 +19,22 @@ For more information about the EROFS filesystem, please refer to:
 For build and installation instructions, see:
 
   docs/INSTALL.md
+
+Portable archive export
+-----------------------
+
+`erofs2tar` exports an image without creating privileged filesystem objects
+on the host.  Its PAX stream can be passed directly back to `mkfs.erofs`:
+
+  set -o pipefail
+  erofs2tar system.img | mkfs.erofs --tar=f -zlz4hc rebuilt.img
+
+The format, metadata guarantees, and intentional boundaries are documented in
+`docs/erofs-export-tar.md`.  The fork baseline and maintained delta are listed
+in `docs/PORTABLE_FORK.md`.  Once the portable version marker is emitted, the
+importer accepts the stream only after both standard end-of-archive blocks
+arrive.  When streaming, callers must also propagate both process exit codes:
+an input failure can stop `erofs2tar` before it has emitted the marker.
 
 Contributing
 ------------

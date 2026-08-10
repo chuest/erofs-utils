@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+name: Portable PAX roundtrip
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  semantic-roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        compression: ["", "-zlz4hc"]
+    env:
+      EROFS_TEST_COMPRESSION: ${{ matrix.compression }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends \
+            autoconf automake build-essential liblz4-dev libtool pkg-config \
+            uuid-dev
+      - name: Configure a minimal host build
+        run: |
+          ./autogen.sh
+          ./configure \
+            --enable-lz4 \
+            --disable-lzma \
+            --without-zlib \
+            --without-libdeflate \
+            --without-libzstd \
+            --without-xxhash \
+            --without-libcurl \
+            --without-openssl \
+            --without-libxml2 \
+            --without-json-c \
+            --without-libnl3
+      - name: Build and run semantic roundtrip tests
+        run: |
+          make -j"$(nproc)"
+          make check

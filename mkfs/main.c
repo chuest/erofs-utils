@@ -328,6 +328,9 @@ static unsigned int rebuild_src_count;
 static LIST_HEAD(rebuild_src_list);
 static u8 fixeduuid[16];
 static bool valid_fixeduuid;
+static bool uuid_option_seen;
+static char fixedlabel[sizeof(g_sbi.volume_name)];
+static bool label_option_seen;
 static unsigned int dsunit;
 static int tarerofs_decoder;
 static FILE *vmdk_dcf;
@@ -1129,6 +1132,8 @@ static int mkfs_parse_options_cfg(struct erofs_importer_params *params,
 			}
 			strncpy(g_sbi.volume_name, optarg,
 				sizeof(g_sbi.volume_name));
+			memcpy(fixedlabel, g_sbi.volume_name, sizeof(fixedlabel));
+			label_option_seen = true;
 			break;
 
 		case 'T':
@@ -1140,6 +1145,7 @@ static int mkfs_parse_options_cfg(struct erofs_importer_params *params,
 			has_timestamp = true;
 			break;
 		case 'U':
+			uuid_option_seen = true;
 			if (!strcmp(optarg, "clear")) {
 				memset(fixeduuid, 0, 16);
 			} else if (!strcmp(optarg, "random")) {
@@ -2015,6 +2021,12 @@ int main(int argc, char **argv)
 	}
 	if (err < 0)
 		goto exit;
+	if (label_option_seen)
+		memcpy(g_sbi.volume_name, fixedlabel,
+		       sizeof(g_sbi.volume_name));
+	if (source_mode == EROFS_MKFS_SOURCE_TAR &&
+	    !uuid_option_seen && erofstar.global.use_uuid)
+		memcpy(g_sbi.uuid, erofstar.global.uuid, sizeof(g_sbi.uuid));
 
 	err = erofs_importer_load_tree(&importer,
 				       source_mode != EROFS_MKFS_SOURCE_LOCALDIR,

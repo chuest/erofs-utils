@@ -16,6 +16,9 @@
 # We don't want to ignore the following even if they are dot-files
 #
 !.mailmap
+!.github/
+!.github/workflows/
+!.github/workflows/*.yml
 
 #
 # Generated files
@@ -23,6 +26,7 @@
 aclocal.m4
 autom4te.cache
 config.*
+!/android/config.h.in
 Makefile
 Makefile.in
 config/
@@ -36,5 +40,10 @@ stamp-h1
 /fuse/erofsfuse
 /dump/dump.erofs
 /fsck/fsck.erofs
+/erofs2tar/erofs2tar
 /mount/mount.erofs
 /contrib/stress
+
+# Android cross-build scratch and locked third-party checkout
+/android/.build/
+/android/.deps/

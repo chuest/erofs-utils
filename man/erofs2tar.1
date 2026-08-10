@@ -1,0 +1,96 @@
+.\" SPDX-License-Identifier: MIT
+.TH EROFS2TAR 1
+.SH NAME
+erofs2tar \- export an EROFS filesystem as a portable PAX archive
+.SH SYNOPSIS
+\fBerofs2tar\fR [\fIOPTIONS\fR] \fIIMAGE\fR
+.SH DESCRIPTION
+\fBerofs2tar\fR reads an EROFS filesystem image and writes its complete file
+tree as a streaming POSIX ustar archive with PAX extended headers.  It does
+not create files, hard links, device nodes, owners, or extended attributes on
+the host filesystem.  This makes the export operation usable by an
+unprivileged process.
+.PP
+The archive preserves regular file data, directories, symbolic links, hard
+link relationships, ownership, permission bits, modification timestamps,
+character and block devices, FIFOs, and VFS-named extended attributes exposed
+by liberos.  The root inode is emitted as the explicit archive member
+\fB.\fR.
+.SH OPTIONS
+.TP
+\fB\-o\fR \fIFILE\fR, \fB\-\-output=\fIFILE\fR
+Write the archive to \fIFILE\fR.  Use \fB\-\fR for standard output, which is
+also the default.
+.TP
+\fB\-f\fR, \fB\-\-force\fR
+Replace an existing regular output file.  The input image can never be used
+as the output file.
+.TP
+.BI "\-d " #
+Set the debugging message level from 0 to 9.
+.TP
+.BI "\-\-device=" path
+Specify an extra blob device.  Multiple devices may be supplied in their
+on-disk order.
+.TP
+.BI "\-\-offset=" bytes
+Skip \fIbytes\fR before the EROFS image.
+.TP
+.B \-\-no\-sbcrc
+Bypass superblock checksum verification.
+.TP
+.B \-\-no\-xattrs
+Do not include extended attributes.  This is an explicitly lossy option.
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version information and exit.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Display help and exit.
+.SH ARCHIVE FORMAT
+Long paths, long link targets, large numeric values, nanosecond timestamps,
+and xattrs are carried in PAX records.  Binary xattr values use the libarchive
+convention
+.BR LIBARCHIVE.xattr. name = base64-value .
+Hard-link members use ustar type flag \fB1\fR and refer to an earlier member.
+.PP
+The product-independent global PAX keys \fBLIBEROFS.uuid\fR and
+\fBLIBEROFS.archive-version\fR record the source filesystem UUID and require
+complete end-of-archive markers.  The accompanying \fBmkfs.erofs --tar\fR
+implementation restores the UUID unless an explicit \fB-U\fR option is given.
+.PP
+A non-empty EROFS volume label is stored in the GNU volume-header record
+already recognized by the upstream TAR importer.
+.PP
+POSIX tar has no socket member type.  This implementation uses type flag
+\fBs\fR together with \fBLIBEROFS.filetype=socket\fR.  Readers which do not
+understand this extension should ignore the member rather than turn it into a
+regular file.
+.SH EXAMPLES
+.PP
+Export to a file:
+.PP
+.nf
+erofs2tar -o system.tar system.img
+.fi
+.PP
+Stream directly into a new compressed image:
+.PP
+.nf
+set -o pipefail
+erofs2tar system.img | mkfs.erofs --tar=f -zlz4hc rebuilt.img
+.fi
+.PP
+The caller must check both process exit codes.  The archive completion marker
+protects a stream once its global header has arrived, but an invalid image can
+make the producer fail before emitting any bytes.
+.SH NOTES
+The archive preserves filesystem-tree semantics, not the physical EROFS
+layout.  Rebuilding can change NIDs, block placement, compression layout,
+shared-xattr placement, and image bytes.
+.SH AVAILABILITY
+\fBerofs2tar\fR is part of erofs-utils.
+.SH SEE ALSO
+.BR mkfs.erofs (1),
+.BR fsck.erofs (1),
+.BR tar (1).

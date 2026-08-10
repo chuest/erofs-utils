@@ -22,6 +22,7 @@
 #include "liberofs_gzran.h"
 #include "liberofs_rebuild.h"
 #include "liberofs_sha256.h"
+#include "liberofs_uuid.h"
 
 /* This file is a tape/volume header.  Ignore it on extraction.  */
 #define GNUTYPE_VOLHDR 'V'
@@ -469,8 +470,9 @@ static unsigned int url_decode(char *str, unsigned int len)
 	return d - str;
 }
 
-int tarerofs_parse_pax_header(struct erofs_iostream *ios,
-			      struct erofs_pax_header *eh, u32 size)
+static int __tarerofs_parse_pax_header(struct erofs_iostream *ios,
+				       struct erofs_pax_header *eh, u32 size,
+				       bool global)
 {
 	char *buf, *p;
 	int ret;
@@ -481,8 +483,11 @@ int tarerofs_parse_pax_header(struct erofs_iostream *ios,
 	p = buf;
 
 	ret = erofs_iostream_bread(ios, buf, size);
-	if (ret != size)
+	if (ret != size) {
+		if (ret >= 0)
+			ret = -EIO;
 		goto out;
+	}
 	buf[size] = '\0';
 
 	while (p < buf + size) {
@@ -615,6 +620,42 @@ int tarerofs_parse_pax_header(struct erofs_iostream *ios,
 				}
 				eh->st.st_gid = lln;
 				eh->use_gid = true;
+			} else if (global &&
+				   !strncmp(kv, "LIBEROFS.uuid=",
+					    sizeof("LIBEROFS.uuid=") - 1)) {
+				char canonical[37];
+
+				if (strlen(value) != sizeof(canonical) - 1 ||
+				    erofs_uuid_parse(value, eh->uuid)) {
+					erofs_err("invalid LIBEROFS.uuid in global PAX header");
+					ret = -EFSCORRUPTED;
+					goto out;
+				}
+				erofs_uuid_unparse_lower(eh->uuid, canonical);
+				if (strcmp(value, canonical)) {
+					erofs_err("non-canonical LIBEROFS.uuid in global PAX header");
+					ret = -EFSCORRUPTED;
+					goto out;
+				}
+				eh->use_uuid = true;
+			} else if (global &&
+				   !strncmp(kv, "LIBEROFS.archive-version=",
+					    sizeof("LIBEROFS.archive-version=") - 1)) {
+				if (strcmp(value, "1")) {
+					erofs_err("unsupported LIBEROFS.archive-version in global PAX header");
+					ret = -EOPNOTSUPP;
+					goto out;
+				}
+				eh->require_eot = true;
+			} else if (!global &&
+				   !strncmp(kv, "LIBEROFS.filetype=",
+					    sizeof("LIBEROFS.filetype=") - 1)) {
+				if (strcmp(value, "socket")) {
+					erofs_err("invalid LIBEROFS.filetype in local PAX header");
+					ret = -EFSCORRUPTED;
+					goto out;
+				}
+				eh->filetype_socket = true;
 			} else if (!strncmp(kv, "SCHILY.xattr.",
 				   sizeof("SCHILY.xattr.") - 1)) {
 				key = kv + sizeof("SCHILY.xattr.") - 1;
@@ -656,6 +697,12 @@ int tarerofs_parse_pax_header(struct erofs_iostream *ios,
 out:
 	free(buf);
 	return ret;
+}
+
+int tarerofs_parse_pax_header(struct erofs_iostream *ios,
+			      struct erofs_pax_header *eh, u32 size)
+{
+	return __tarerofs_parse_pax_header(ios, eh, size, false);
 }
 
 void tarerofs_remove_inode(struct erofs_inode *inode)
@@ -810,6 +857,12 @@ restart:
 	ret = erofs_iostream_read(&tar->ios, (void **)&th, sizeof(*th));
 	if (ret != sizeof(*th)) {
 		if (tar->ios.feof) {
+			if (tar->global.require_eot) {
+				erofs_err("portable archive is missing two end-of-archive blocks @ %llu",
+					  tar_offset);
+				ret = -EFSCORRUPTED;
+				goto out;
+			}
 			erofs_warn("unexpected end of file @ %llu (may be non-standard tar without end of archive zeros)", tar_offset);
 			ret = 1;
 			goto out;
@@ -893,7 +946,7 @@ out_eot:
 		goto out;
 	}
 
-	if (th->typeflag <= '7' && !eh.path) {
+	if ((th->typeflag <= '7' || th->typeflag == 's') && !eh.path) {
 		eh.path = path;
 		j = 0;
 		if (*th->prefix) {
@@ -945,11 +998,26 @@ out_eot:
 	case '6':
 		st.st_mode = S_IFIFO;
 		break;
+	case 's':
+		if (!eh.filetype_socket) {
+			erofs_err("socket typeflag without LIBEROFS.filetype=socket @ %llu",
+				  tar_offset);
+			ret = -EFSCORRUPTED;
+			goto out;
+		}
+		if (st.st_size) {
+			erofs_err("socket typeflag with non-zero size @ %llu",
+				  tar_offset);
+			ret = -EFSCORRUPTED;
+			goto out;
+		}
+		st.st_mode = S_IFSOCK;
+		break;
 	case 'g':
 		if ((u64)st.st_size >= UINT_MAX)
 			goto invalid_tar;
-		ret = tarerofs_parse_pax_header(&tar->ios, &tar->global,
-						st.st_size);
+		ret = __tarerofs_parse_pax_header(&tar->ios, &tar->global,
+						  st.st_size, true);
 		if (ret)
 			goto out;
 		if (tar->global.path) {
@@ -987,10 +1055,22 @@ out_eot:
 		eh.link[st.st_size] = '\0';
 		goto restart;
 	default:
+		if (eh.filetype_socket) {
+			erofs_err("LIBEROFS.filetype=socket used with typeflag %xh @ %llu",
+				  th->typeflag, tar_offset);
+			ret = -EFSCORRUPTED;
+			goto out;
+		}
 		erofs_info("unrecognized typeflag %xh @ %llu - ignoring",
 			   th->typeflag, tar_offset);
 		(void)erofs_iostream_lskip(&tar->ios, st.st_size);
 		ret = 0;
+		goto out;
+	}
+	if (eh.filetype_socket && th->typeflag != 's') {
+		erofs_err("LIBEROFS.filetype=socket used with typeflag %xh @ %llu",
+			  th->typeflag, tar_offset);
+		ret = -EFSCORRUPTED;
 		goto out;
 	}
 

@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: MIT */
+/* Android API 30 feature configuration for the direct CMake build. */
+#ifndef EROFS_UTILS_ANDROID_CONFIG_H
+#define EROFS_UTILS_ANDROID_CONFIG_H
+
+#define PACKAGE_VERSION "@EROFS_UTILS_VERSION@"
+
+#define EROFS_MAX_BLOCK_SIZE 16384
+
+#define LZ4_ENABLED 1
+#define LZ4HC_ENABLED 1
+
+#define HAVE_ENDIAN_H 1
+#define HAVE_LINUX_TYPES_H 1
+#define HAVE_MEMRCHR 1
+#define HAVE_STRUCT_STAT_ST_ATIM 1
+#define HAVE_SYS_RANDOM_H 1
+#define HAVE_SYS_SYSMACROS_H 1
+#define HAVE_SYS_XATTR_H 1
+#define HAVE_UNISTD_H 1
+
+#define HAVE_GETRANDOM 1
+#define HAVE_LGETXATTR 1
+#define HAVE_LLISTXATTR 1
+#define HAVE_LSETXATTR 1
+#define HAVE_POSIX_FADVISE 1
+#define HAVE_SYSCONF 1
+
+#endif

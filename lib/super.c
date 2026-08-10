@@ -151,6 +151,8 @@ int erofs_read_superblock(struct erofs_sb_info *sbi)
 	sbi->build_time = le32_to_cpu(dsb->build_time);
 
 	memcpy(&sbi->uuid, dsb->uuid, sizeof(dsb->uuid));
+	memcpy(sbi->volume_name, dsb->volume_name,
+	       sizeof(sbi->volume_name));
 	if (erofs_sb_has_ishare_xattrs(sbi)) {
 		if (dsb->ishare_xattr_prefix_id >= sbi->xattr_prefix_count) {
 			erofs_err("invalid ishare xattr prefix id %d",

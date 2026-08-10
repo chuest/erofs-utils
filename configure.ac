@@ -921,6 +921,8 @@ AC_CONFIG_FILES([Makefile
 		 dump/Makefile
 		 fuse/Makefile
 		 fsck/Makefile
+		 erofs2tar/Makefile
+		 tests/Makefile
 		 mount/Makefile
 		 contrib/Makefile])
 AC_OUTPUT

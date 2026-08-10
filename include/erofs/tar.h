@@ -18,6 +18,10 @@ struct erofs_pax_header {
 	bool use_size;
 	bool use_uid;
 	bool use_gid;
+	bool use_uuid;
+	bool require_eot;
+	bool filetype_socket;
+	u8 uuid[16];
 	char *path, *link;
 };
 
