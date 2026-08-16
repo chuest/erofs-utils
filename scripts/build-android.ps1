@@ -176,7 +176,7 @@ $BinDir = Join-Path $BuildDir "bin"
 $Erofs2Tar = Join-Path $BinDir "erofs2tar"
 $MkfsErofs = Join-Path $BinDir "mkfs.erofs"
 
-function Assert-AndroidStaticAarch64Elf {
+function Assert-AndroidAarch64Pie {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     $Header = (& $ReadElf --file-header $Path 2>&1) -join "`n"
@@ -191,16 +191,21 @@ function Assert-AndroidStaticAarch64Elf {
     }
 
     $Dynamic = (& $ReadElf --dynamic-table $Path 2>&1) -join "`n"
-    if ($Dynamic -match '\(NEEDED\)') {
-        throw "Expected a fully static ELF with no DT_NEEDED entries: $Path`n$Dynamic"
+    $Needed = [regex]::Matches(
+        $Dynamic, '\(NEEDED\)\s+Shared library: \[([^\]]+)\]') |
+        ForEach-Object { $_.Groups[1].Value } |
+        Sort-Object
+    $ExpectedNeeded = @("libc.so", "libdl.so", "libm.so") | Sort-Object
+    if (@(Compare-Object $ExpectedNeeded $Needed).Count -ne 0) {
+        throw "Unexpected Android shared-library dependencies in ${Path}: $($Needed -join ', ')"
     }
     if ($Dynamic -notmatch '\(FLAGS_1\).*\bPIE\b') {
         throw "ELF is missing the PIE dynamic flag: $Path`n$Dynamic"
     }
 
     $ProgramHeaders = (& $ReadElf --program-headers $Path 2>&1) -join "`n"
-    if ($ProgramHeaders -match '^\s*INTERP\s' -or $ProgramHeaders -match 'Requesting program interpreter') {
-        throw "Expected a static PIE without a PT_INTERP segment: $Path`n$ProgramHeaders"
+    if ($ProgramHeaders -notmatch 'Requesting program interpreter:\s*/system/bin/linker64') {
+        throw "ELF does not use the Android arm64 dynamic linker: $Path`n$ProgramHeaders"
     }
 
     $Notes = (& $ReadElf --notes $Path 2>&1) -join "`n"
@@ -209,8 +214,8 @@ function Assert-AndroidStaticAarch64Elf {
     }
 }
 
-Assert-AndroidStaticAarch64Elf $Erofs2Tar
-Assert-AndroidStaticAarch64Elf $MkfsErofs
+Assert-AndroidAarch64Pie $Erofs2Tar
+Assert-AndroidAarch64Pie $MkfsErofs
 
 $DistBin = Join-Path $DistDir "bin"
 $JniDir = Join-Path $DistDir "jniLibs\$AndroidAbi"
@@ -247,7 +252,7 @@ $ManifestLines = foreach ($RelativePath in $ManifestPaths) {
 $Utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllLines((Join-Path $DistDir "SHA256SUMS"), $ManifestLines, $Utf8WithoutBom)
 
-Write-Host "Verified Android arm64/API 30 static executables:"
+Write-Host "Verified Android arm64/API 30 PIE executables:"
 Write-Host "  $(Join-Path $DistBin 'erofs2tar')"
 Write-Host "  $(Join-Path $DistBin 'mkfs.erofs')"
 Write-Host "APK packaging copies:"

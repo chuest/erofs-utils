@@ -11,7 +11,7 @@ The supported, reproducible configuration is:
 - Android API 30
 - LZ4/LZ4HC v1.10.0 at the commit and source checksums recorded in
   `dependencies.lock.json`
-- fully static PIE executables with no `DT_NEEDED` entries
+- PIE executables linked to Android's system C runtime
 
 LZ4 and LZ4HC are the only bundled third-party EROFS codecs in this Android
 profile. LZMA and Zstd are intentionally unavailable. The official built-in
@@ -45,9 +45,14 @@ android/.build/arm64-v8a-api30/dist/licenses/EROFS-UTILS-GPL-2.0
 android/.build/arm64-v8a-api30/dist/SHA256SUMS
 ```
 
-The `.so` files are byte-for-byte copies of the static executables.  Their
+The `.so` files are byte-for-byte copies of the executables. Their
 suffix only lets an APK package them through `jniLibs`; they are programs to be
 executed, not shared libraries to load with `System.loadLibrary`.
+
+The programs use Android's `/system/bin/linker64` and system libraries. EROFS
+code and the locked LZ4 codec remain linked directly into each executable. This
+avoids static-bionic startup failures on current Android releases without
+adding any APK-side shared libraries.
 
 For API 30 execution, configure the APK to extract native libraries and launch
 the packaged copy from `ApplicationInfo.nativeLibraryDir`. The fake `.so`

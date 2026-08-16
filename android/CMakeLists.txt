@@ -103,7 +103,7 @@ target_compile_options(erofs_core PRIVATE
 target_link_libraries(erofs_core PUBLIC lz4_vendor)
 set_target_properties(erofs_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-function(add_erofs_static_executable target source output_name)
+function(add_erofs_android_executable target source output_name)
   add_executable(${target} "${EROFS_SOURCE_DIR}/${source}")
   target_include_directories(${target} PRIVATE
     "${EROFS_SOURCE_DIR}/include"
@@ -121,7 +121,7 @@ function(add_erofs_static_executable target source output_name)
   )
   target_link_libraries(${target} PRIVATE erofs_core)
   target_link_options(${target} PRIVATE
-    -static-pie
+    -pie
     -Wl,--gc-sections
     -Wl,--build-id=sha1
   )
@@ -131,5 +131,5 @@ function(add_erofs_static_executable target source output_name)
   )
 endfunction()
 
-add_erofs_static_executable(erofs2tar erofs2tar/main.c erofs2tar)
-add_erofs_static_executable(mkfs_erofs mkfs/main.c mkfs.erofs)
+add_erofs_android_executable(erofs2tar erofs2tar/main.c erofs2tar)
+add_erofs_android_executable(mkfs_erofs mkfs/main.c mkfs.erofs)
