@@ -608,7 +608,7 @@ int main(int argc, char **argv)
 		.output = "-",
 		.dump_xattrs = true,
 	};
-	struct erofs2tar_ctx ctx;
+	struct erofs2tar_ctx *ctx = NULL;
 	bool dev_open = false, super_open = false, packed_open = false;
 	bool output_open = false;
 	int outfd = -1, ret;
@@ -665,19 +665,24 @@ int main(int argc, char **argv)
 	}
 	output_open = outfd != STDOUT_FILENO;
 
-	memset(&ctx, 0, sizeof(ctx));
-	erofs2tar_inode_hash_init(&ctx);
-	ctx.dump_xattrs = ecfg.dump_xattrs;
-	ret = erofs_tar_export_init(&ctx.tar, &g_sbi, outfd);
+	ctx = calloc(1, sizeof(*ctx));
+	if (!ctx) {
+		ret = -ENOMEM;
+		erofs_err("failed to allocate TAR exporter context");
+		goto out;
+	}
+	erofs2tar_inode_hash_init(ctx);
+	ctx->dump_xattrs = ecfg.dump_xattrs;
+	ret = erofs_tar_export_init(&ctx->tar, &g_sbi, outfd);
 	if (ret) {
 		erofs_err("failed to initialize TAR exporter: %s",
 			  erofs_strerror(ret));
 		goto out_hash;
 	}
-	ret = erofs2tar_export_tree(&ctx, g_sbi.root_nid);
+	ret = erofs2tar_export_tree(ctx, g_sbi.root_nid);
 	if (ret)
 		goto out_hash;
-	ret = erofs_tar_export_finish(&ctx.tar);
+	ret = erofs_tar_export_finish(&ctx->tar);
 	if (ret) {
 		erofs_err("failed to finish TAR archive: %s", erofs_strerror(ret));
 		goto out_hash;
@@ -685,7 +690,8 @@ int main(int argc, char **argv)
 
 out_hash:
 	/* On failure, do not append end-of-archive blocks to a partial stream. */
-	erofs2tar_inode_hash_exit(&ctx);
+	erofs2tar_inode_hash_exit(ctx);
+	free(ctx);
 out:
 	if (output_open && close(outfd) < 0 && !ret) {
 		ret = -errno;
